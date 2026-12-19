@@ -10,7 +10,9 @@
   <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
-  <main><header><strong>MeetingBrief</strong><h1 id="title">Shared meeting notes</h1></header>
+  <header class="masthead"><div class="shell"><strong>MeetingBrief</strong><time id="expires" hidden></time></div></header>
+  <main class="shell">
+    <h1 id="title" dir="auto">Shared meeting notes</h1>
     <p id="status" role="status">Opening notes…</p>
     <article id="notes" dir="auto" hidden></article>
   </main>

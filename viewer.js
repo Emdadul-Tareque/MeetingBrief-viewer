@@ -2,6 +2,41 @@ const title = document.getElementById("title");
 const notes = document.getElementById("notes");
 const status = document.getElementById("status");
 
+const headings = new Set(["Summary", "Decisions", "Action items", "Transcript", "সারাংশ", "সিদ্ধান্ত", "করণীয়", "ট্রান্সক্রিপ্ট"]);
+function renderNotes(content, meetingTitle) {
+  const sections = [];
+  let section = { heading: "", lines: [] };
+  sections.push(section);
+  const lines = content.replace(/\r\n/g, "\n").trim().split("\n");
+  if (lines[0] === meetingTitle) lines.shift();
+  lines.forEach((line, index) => {
+    if (headings.has(line) && index > 0 && !lines[index - 1].trim()) {
+      section = { heading: line, lines: [] };
+      sections.push(section);
+    } else {
+      section.lines.push(line);
+    }
+  });
+
+  for (const { heading, lines } of sections) {
+    const text = lines.join("\n").trim();
+    if (!heading && !text) continue;
+    const block = document.createElement(heading ? "section" : "div");
+    block.className = heading ? "note-section" : "note-meta";
+    if (heading) {
+      const label = document.createElement("h2");
+      label.textContent = heading;
+      block.append(label);
+    }
+    const body = document.createElement("p");
+    body.className = "note-body";
+    body.textContent = text;
+    block.append(body);
+    notes.append(block);
+  }
+}
+
+
 try {
   const fragment = location.hash.slice(1);
   let { project, key, id } = Object.fromEntries(new URLSearchParams(fragment));
@@ -25,9 +60,16 @@ try {
   const [share] = await response.json();
   if (!share) throw new Error();
   title.textContent = share.title;
-  notes.textContent = share.content;
-  notes.hidden = false;
-  status.textContent = "Available until " + new Date(share.expires_at).toLocaleString();
+  document.title = share.title + " · MeetingBrief";
+  const expires = document.getElementById("expires");
+  expires.dateTime = share.expires_at;
+  expires.textContent = "Available until " + new Date(share.expires_at).toLocaleString(undefined, {
+    dateStyle: "medium", timeStyle: "short",
+  });
+  expires.hidden = false;
+  renderNotes(share.content ?? "", share.title);
+  notes.hidden = !notes.childElementCount;
+  status.textContent = notes.hidden ? "No notes were shared." : "";
 } catch {
   status.textContent = "This link is unavailable. It may have expired or been revoked.";
 }
