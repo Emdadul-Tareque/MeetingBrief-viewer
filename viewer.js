@@ -2,8 +2,13 @@ const title = document.getElementById("title");
 const notes = document.getElementById("notes");
 const status = document.getElementById("status");
 
-const headings = new Set(["Summary", "Decisions", "Action items", "Transcript", "সারাংশ", "সিদ্ধান্ত", "করণীয়", "ট্রান্সক্রিপ্ট"]);
-const actionHeadings = new Set(["Action items", "করণীয়"]);
+const sectionTypes = new Map([
+  ["Summary", "summary"], ["সারাংশ", "summary"],
+  ["Decisions", "decisions"], ["সিদ্ধান্ত", "decisions"],
+  ["Action items", "actions"], ["করণীয়", "actions"],
+  ["Transcript", "transcript"], ["ট্রান্সক্রিপ্ট", "transcript"],
+]);
+const sectionOrder = ["summary", "decisions", "actions", "transcript"];
 const stateLabels = new Set(["Open", "In progress", "Completed", "বাকি", "চলছে", "সম্পন্ন"]);
 function displayViewerDate(date, language, time = false) {
   const formatter = new Intl.DateTimeFormat(language, { day: "2-digit", month: "short", year: "numeric" });
@@ -38,9 +43,7 @@ function actionDetails(text) {
   return [fields.join(" | "), owner, deadline];
 }
 
-function renderActions(text, heading) {
-  const entries = text.split(/(?:^|\n)• /).filter((value) => value.trim()).map((value) => actionDetails(value.trim()));
-  const labels = heading === "করণীয়" ? ["করণীয়", "দায়িত্বে", "সময়সীমা"] : ["Action", "Owner", "Deadline"];
+function renderActions(entries, heading, labels) {
   const table = document.createElement("table");
   table.className = "shared-actions";
   table.setAttribute("role", "table");
@@ -78,7 +81,7 @@ function renderNotes(content, meetingTitle) {
   const lines = content.replace(/\r\n/g, "\n").trim().split("\n");
   if (lines[0] === meetingTitle) lines.shift();
   lines.forEach((line, index) => {
-    if (headings.has(line) && index > 0 && !lines[index - 1].trim()) {
+    if (sectionTypes.has(line) && (index === 0 || !lines[index - 1].trim())) {
       section = { heading: line, lines: [] };
       sections.push(section);
     } else {
@@ -86,26 +89,59 @@ function renderNotes(content, meetingTitle) {
     }
   });
 
+  const copy = [meetingTitle];
+  const metadata = sections.shift().lines.join("\n").trim();
+  if (metadata) {
+    const meta = document.getElementById("note-meta");
+    meta.textContent = metadata;
+    meta.hidden = false;
+    copy.push(metadata);
+  }
+  sections.sort((a, b) => sectionOrder.indexOf(sectionTypes.get(a.heading)) - sectionOrder.indexOf(sectionTypes.get(b.heading)));
   for (const { heading, lines } of sections) {
     const text = lines.join("\n").trim();
-    if (!heading && !text) continue;
-    const block = document.createElement(heading ? "section" : "div");
-    block.className = heading ? "note-section" : "note-meta";
-    if (heading) {
-      const label = document.createElement("h2");
-      label.textContent = heading;
-      block.append(label);
-    }
-    if (actionHeadings.has(heading) && text.startsWith("• ")) {
-      block.append(renderActions(text, heading));
+    if (!text) continue;
+    const type = sectionTypes.get(heading);
+    const block = document.createElement("section");
+    block.className = "note-section note-" + type;
+    const label = document.createElement("h2");
+    label.textContent = heading;
+    block.append(label);
+    let copyText = text;
+    if (type === "actions" && text.startsWith("• ")) {
+      const entries = text.split(/(?:^|\n)• /).filter((value) => value.trim()).map((value) => actionDetails(value.trim()));
+      const labels = heading === "করণীয়" ? ["করণীয়", "দায়িত্বে", "সময়সীমা"] : ["Action", "Owner", "Deadline"];
+      block.append(renderActions(entries, heading, labels));
+      copyText = entries.map(([action, owner, deadline]) => [
+        "• " + action, owner && "  " + labels[1] + ": " + owner,
+        deadline && "  " + labels[2] + ": " + deadline,
+      ].filter(Boolean).join("\n")).join("\n");
+    } else if ((type === "summary" || type === "decisions") && text.startsWith("• ")) {
+      const list = document.createElement("ul");
+      for (const item of text.slice(2).split("\n• ")) {
+        const line = document.createElement("li");
+        line.textContent = item;
+        list.append(line);
+      }
+      block.append(list);
     } else {
       const body = document.createElement("p");
       body.className = "note-body";
       body.textContent = text;
       block.append(body);
     }
+    copy.push(heading + "\n" + copyText);
     notes.append(block);
   }
+  if (!sections.length && metadata) {
+    // Plain-text snapshots without headings remain readable and copyable.
+    const body = document.createElement("p");
+    body.className = "note-section note-body";
+    body.textContent = metadata;
+    document.getElementById("note-meta").hidden = true;
+    notes.append(body);
+  }
+  return copy.join("\n\n");
 }
 
 
@@ -137,9 +173,22 @@ try {
   expires.dateTime = share.expires_at;
   expires.textContent = "Available until " + displayViewerDate(new Date(share.expires_at), "en-GB", true);
   expires.hidden = false;
-  renderNotes(share.content ?? "", share.title);
+  const copyText = renderNotes(share.content ?? "", share.title);
   notes.hidden = !notes.childElementCount;
   status.textContent = notes.hidden ? "No notes were shared." : "";
+  if (!notes.hidden) {
+    const copy = document.getElementById("copy-notes");
+    const feedback = document.getElementById("copy-status");
+    copy.hidden = false;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(copyText);
+        feedback.textContent = "Notes copied";
+      } catch {
+        feedback.textContent = "Could not copy. Select the notes to copy them manually.";
+      }
+    });
+  }
 } catch {
   status.textContent = "This link is unavailable. It may have expired or been revoked.";
 }
