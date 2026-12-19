@@ -5,6 +5,22 @@ const status = document.getElementById("status");
 const headings = new Set(["Summary", "Decisions", "Action items", "Transcript", "সারাংশ", "সিদ্ধান্ত", "করণীয়", "ট্রান্সক্রিপ্ট"]);
 const actionHeadings = new Set(["Action items", "করণীয়"]);
 const stateLabels = new Set(["Open", "In progress", "Completed", "বাকি", "চলছে", "সম্পন্ন"]);
+function displayViewerDate(date, language, time = false) {
+  const formatter = new Intl.DateTimeFormat(language, { day: "2-digit", month: "short", year: "numeric" });
+  const parts = formatter.formatToParts(date);
+  const read = (kind) => parts.find(({ type }) => type === kind).value;
+  const label = [read("day"), read("month"), read("year")].join(" ");
+  return time ? label + " · " + new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit", hourCycle: "h12" })
+    .formatToParts(date).map(({ type, value }) => type === "dayPeriod" ? value.toUpperCase() : value.replace(/\s/gu, " ")).join("") : label;
+}
+
+function viewerDeadline(value, language) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value + "T00:00:00Z");
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return value;
+  return displayViewerDate(new Date(value + "T12:00:00"), language);
+}
+
 function actionDetails(text) {
   const fields = text.split(" | ");
   const readField = (index) => /^(Owner|দায়িত্বে|Deadline|Date range|সময়সীমা):\s*(.*)$/u.exec(fields[index] ?? "");
@@ -16,7 +32,7 @@ function actionDetails(text) {
     const [, label, value] = field;
     const visible = ["Not specified", "উল্লেখ নেই"].includes(value) ? "" : value;
     if (label === "Owner" || label === "দায়িত্বে") owner = visible;
-    else deadline = visible;
+    else deadline = viewerDeadline(visible, label === "সময়সীমা" ? "bn-BD" : "en-GB");
     fields.pop();
   }
   return [fields.join(" | "), owner, deadline];
@@ -119,9 +135,7 @@ try {
   document.title = share.title + " · MeetingBrief";
   const expires = document.getElementById("expires");
   expires.dateTime = share.expires_at;
-  expires.textContent = "Available until " + new Date(share.expires_at).toLocaleString(undefined, {
-    dateStyle: "medium", timeStyle: "short",
-  });
+  expires.textContent = "Available until " + displayViewerDate(new Date(share.expires_at), "en-GB", true);
   expires.hidden = false;
   renderNotes(share.content ?? "", share.title);
   notes.hidden = !notes.childElementCount;
