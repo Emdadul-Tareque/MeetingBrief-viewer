@@ -3,8 +3,16 @@ const notes = document.getElementById("notes");
 const status = document.getElementById("status");
 
 try {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const { project, key, id } = Object.fromEntries(params);
+  const fragment = location.hash.slice(1);
+  let { project, key, id } = Object.fromEntries(new URLSearchParams(fragment));
+  if (/^[A-Za-z0-9_-]{22}$/.test(fragment)) {
+    const bytes = atob(fragment.replaceAll("-", "+").replaceAll("_", "/") + "==");
+    id = Array.from(bytes, (character) => character.charCodeAt(0).toString(16).padStart(2, "0"))
+      .join("").replace(/^(........)(....)(....)(....)(............)$/, "$1-$2-$3-$4-$5");
+    const config = await fetch("viewer-config.json", { cache: "no-store" });
+    if (!config.ok) throw new Error();
+    ({ project, key } = await config.json());
+  }
   if (!/^https:\/\/[a-z\d-]+\.supabase\.co$/.test(project ?? "") ||
       !/^(sb_publishable_[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)$/.test(key ?? "") ||
       !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id ?? "")) throw new Error();
