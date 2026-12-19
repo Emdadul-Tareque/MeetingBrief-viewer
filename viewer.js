@@ -145,7 +145,7 @@ function renderNotes(content, meetingTitle) {
 }
 
 
-try {
+async function fetchShare() {
   const fragment = location.hash.slice(1);
   let { project, key, id } = Object.fromEntries(new URLSearchParams(fragment));
   if (/^[A-Za-z0-9_-]{22}$/.test(fragment)) {
@@ -166,6 +166,12 @@ try {
   });
   if (!response.ok) throw new Error();
   const [share] = await response.json();
+  return share;
+}
+
+try {
+  const embedded = document.getElementById("shared-snapshot");
+  const share = embedded ? JSON.parse(embedded.value) : await fetchShare();
   if (!share) throw new Error();
   title.textContent = share.title;
   document.title = share.title + " · MeetingBrief";
@@ -190,5 +196,5 @@ try {
     });
   }
 } catch {
-  status.textContent = "This link is unavailable. It may have expired or been revoked.";
+  status.textContent = status.dataset.error || "This link is unavailable. It may have expired or been revoked.";
 }
