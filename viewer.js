@@ -3,6 +3,58 @@ const notes = document.getElementById("notes");
 const status = document.getElementById("status");
 
 const headings = new Set(["Summary", "Decisions", "Action items", "Transcript", "সারাংশ", "সিদ্ধান্ত", "করণীয়", "ট্রান্সক্রিপ্ট"]);
+const actionHeadings = new Set(["Action items", "করণীয়"]);
+const stateLabels = new Set(["Open", "In progress", "Completed", "বাকি", "চলছে", "সম্পন্ন"]);
+function actionDetails(text) {
+  const fields = text.split(" | ");
+  const readField = (index) => /^(Owner|দায়িত্বে|Deadline|Date range|সময়সীমা):\s*(.*)$/u.exec(fields[index] ?? "");
+  if (stateLabels.has(fields.at(-1)) && readField(fields.length - 2)) fields.pop();
+  let owner = "", deadline = "";
+  while (fields.length > 1) {
+    const field = readField(fields.length - 1);
+    if (!field) break;
+    const [, label, value] = field;
+    const visible = ["Not specified", "উল্লেখ নেই"].includes(value) ? "" : value;
+    if (label === "Owner" || label === "দায়িত্বে") owner = visible;
+    else deadline = visible;
+    fields.pop();
+  }
+  return [fields.join(" | "), owner, deadline];
+}
+
+function renderActions(text, heading) {
+  const entries = text.split(/(?:^|\n)• /).filter((value) => value.trim()).map((value) => actionDetails(value.trim()));
+  const labels = heading === "করণীয়" ? ["করণীয়", "দায়িত্বে", "সময়সীমা"] : ["Action", "Owner", "Deadline"];
+  const table = document.createElement("table");
+  table.className = "shared-actions";
+  table.setAttribute("role", "table");
+  table.setAttribute("aria-label", heading);
+  const headings = table.createTHead().insertRow();
+  for (const label of labels) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    headings.append(th);
+  }
+  const rows = table.createTBody();
+  for (const entry of entries) {
+    const row = rows.insertRow();
+    for (const [index, value] of entry.entries()) {
+      const cell = row.insertCell();
+      cell.classList.toggle("action-field-empty", !value);
+      if (index && value) {
+        const label = document.createElement("span");
+        label.className = "action-mobile-label";
+        label.textContent = labels[index];
+        label.setAttribute("aria-hidden", "true");
+        cell.append(label);
+      }
+      cell.append(value);
+    }
+  }
+  return table;
+}
+
 function renderNotes(content, meetingTitle) {
   const sections = [];
   let section = { heading: "", lines: [] };
@@ -28,10 +80,14 @@ function renderNotes(content, meetingTitle) {
       label.textContent = heading;
       block.append(label);
     }
-    const body = document.createElement("p");
-    body.className = "note-body";
-    body.textContent = text;
-    block.append(body);
+    if (actionHeadings.has(heading) && text.startsWith("• ")) {
+      block.append(renderActions(text, heading));
+    } else {
+      const body = document.createElement("p");
+      body.className = "note-body";
+      body.textContent = text;
+      block.append(body);
+    }
     notes.append(block);
   }
 }
