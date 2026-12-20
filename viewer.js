@@ -1,3 +1,25 @@
+let googleTasksBridge = "";
+
+function configureTaskBridge(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && url.hostname.endsWith(".onrender.com")
+        && !url.username && !url.password && !url.port && url.pathname === "/" && !url.search && !url.hash) {
+      googleTasksBridge = url.origin;
+    }
+  } catch { /* The browser-based flow is available without a Render origin. */ }
+}
+
+function openTaskBridge(item) {
+  const share = location.hash.slice(1);
+  const target = new URL("/google-tasks/bridge", googleTasksBridge);
+  target.searchParams.set("return", "/s/" + share);
+  target.hash = new URLSearchParams({ title: item.text.trim().slice(0, 1024), day: item.day ?? "" });
+  location.assign(target.href);
+  // Navigation completes the action on Render, where the recipient confirms the save.
+  throw new Error("Opening Google Tasks confirmation…");
+}
+
 import { addSharedGoogleTask, configureGoogleTasks, googleTasksEnabled } from "./google-tasks.js";
 import { classifyFollowUp, followUpControls } from "./follow-ups.js";
 const title = document.getElementById("title");
@@ -48,6 +70,7 @@ function actionDetails(text) {
 const bnFollowUp = {
   "Task": "করণীয়", "Calendar event": "ক্যালেন্ডার ইভেন্ট", "Add to Google Calendar": "Google Calendar-এ যোগ করুন",
   "Join meeting": "মিটিংয়ে যোগ দিন", "Copy for Google Tasks": "Google Tasks-এর জন্য কপি করুন", "Open Google Tasks": "Google Tasks খুলুন",
+  "Opening Google Tasks confirmation…": "Google Tasks নিশ্চিতকরণ খুলছে…",
   "Add to Google Tasks": "Google Tasks-এ যোগ করুন", "Copy task": "করণীয় কপি করুন",
   "Added to Google Tasks.": "Google Tasks-এ যোগ হয়েছে।", "Adding to Google Tasks…": "Google Tasks-এ যোগ হচ্ছে…",
   "Google Tasks permission was not granted.": "Google Tasks-এর অনুমতি দেওয়া হয়নি।",
@@ -86,7 +109,7 @@ function renderActions(entries, heading, labels) {
         cell.append(label);
       }
       cell.append(value);
-      if (index === 0) cell.append(followUpControls(classifyFollowUp(value, entry[2]), followUpLabels(heading === "করণীয়"), googleTasksEnabled() ? addSharedGoogleTask : undefined));
+      if (index === 0) cell.append(followUpControls(classifyFollowUp(value, entry[2]), followUpLabels(heading === "করণীয়"), googleTasksBridge ? openTaskBridge : googleTasksEnabled() ? addSharedGoogleTask : undefined));
     }
   }
   return table;
@@ -177,7 +200,8 @@ async function fetchShare() {
     if (!config.ok) throw new Error();
     const settings = await config.json();
     ({ project, key } = settings);
-    configureGoogleTasks(settings.googleTasksClientId);
+    configureTaskBridge(settings.googleTasksBridgeOrigin);
+    if (!googleTasksBridge) configureGoogleTasks(settings.googleTasksClientId);
   }
   if (!/^https:\/\/[a-z\d-]+\.supabase\.co$/.test(project ?? "") ||
       !/^(sb_publishable_[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)$/.test(key ?? "") ||
