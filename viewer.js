@@ -28,11 +28,12 @@ const status = document.getElementById("status");
 
 const sectionTypes = new Map([
   ["Summary", "summary"], ["সারাংশ", "summary"],
+  ["Brief summary", "brief"], ["বিষয়ভিত্তিক সারাংশ", "brief"],
   ["Decisions", "decisions"], ["সিদ্ধান্ত", "decisions"],
   ["Action items", "actions"], ["করণীয়", "actions"],
   ["Transcript", "transcript"], ["ট্রান্সক্রিপ্ট", "transcript"],
 ]);
-const sectionOrder = ["actions", "decisions", "summary", "transcript"];
+const sectionOrder = ["summary", "brief", "actions", "decisions", "transcript"];
 const stateLabels = new Set(["Open", "In progress", "Completed", "বাকি", "চলছে", "সম্পন্ন"]);
 function displayViewerDate(date, language, time = false) {
   const formatter = new Intl.DateTimeFormat(language, { day: "2-digit", month: "short", year: "numeric" });
@@ -84,35 +85,96 @@ const bnFollowUp = {
 const followUpLabels = (bangla) => (text) => bangla ? bnFollowUp[text] ?? text : text;
 
 function renderActions(entries, heading, labels) {
-  const table = document.createElement("table");
-  table.className = "shared-actions";
-  table.setAttribute("role", "table");
-  table.setAttribute("aria-label", heading);
-  const headings = table.createTHead().insertRow();
-  for (const label of labels) {
-    const th = document.createElement("th");
-    th.scope = "col";
-    th.textContent = label;
-    headings.append(th);
+  const list = document.createElement("ul");
+  list.className = "shared-action-list";
+  for (const [action, owner, deadline] of entries) {
+    const row = document.createElement("li");
+    const detail = document.createElement("div");
+    const title = document.createElement("p");
+    title.className = "shared-action-title";
+    title.textContent = action;
+    detail.append(title);
+    const meta = document.createElement("dl");
+    meta.className = "shared-action-meta";
+    for (const [label, value] of [[labels[1], owner], [labels[2], deadline]]) {
+      const field = document.createElement("div");
+      const name = document.createElement("dt");
+      name.textContent = label;
+      const description = document.createElement("dd");
+      description.textContent = value || "—";
+      field.append(name, description);
+      meta.append(field);
+    }
+    row.append(detail, meta, followUpControls(classifyFollowUp(action, deadline), followUpLabels(heading === "করণীয়"), googleTasksBridge ? openTaskBridge : googleTasksEnabled() ? addSharedGoogleTask : undefined));
+    list.append(row);
   }
-  const rows = table.createTBody();
-  for (const entry of entries) {
-    const row = rows.insertRow();
-    for (const [index, value] of entry.entries()) {
-      const cell = row.insertCell();
-      cell.classList.toggle("action-field-empty", !value);
-      if (index && value) {
-        const label = document.createElement("span");
-        label.className = "action-mobile-label";
-        label.textContent = labels[index];
-        label.setAttribute("aria-hidden", "true");
-        cell.append(label);
-      }
-      cell.append(value);
-      if (index === 0) cell.append(followUpControls(classifyFollowUp(value, entry[2]), followUpLabels(heading === "করণীয়"), googleTasksBridge ? openTaskBridge : googleTasksEnabled() ? addSharedGoogleTask : undefined));
+  const group = document.createElement("div");
+  group.className = "shared-action-group";
+  const header = document.createElement("div");
+  header.className = "shared-action-header";
+  header.setAttribute("aria-hidden", "true");
+  const titleLabel = document.createElement("span");
+  titleLabel.textContent = labels[0];
+  const fields = document.createElement("div");
+  fields.className = "shared-action-meta";
+  for (const label of labels.slice(1)) {
+    const field = document.createElement("span");
+    field.textContent = label;
+    fields.append(field);
+  }
+  header.append(titleLabel, fields);
+  group.append(header, list);
+  return group;
+}
+
+function groupSharedSummaries(full, brief) {
+  const group = document.createElement("div");
+  const tabs = document.createElement("div");
+  tabs.className = "shared-summary-modes";
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", full.querySelector("h2").textContent);
+  full.before(group);
+  group.append(tabs, full, brief);
+  const panels = [full, brief];
+  const buttons = panels.map((panel, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "shared-summary-tab-" + index;
+    button.textContent = panel.querySelector("h2").textContent;
+    button.setAttribute("role", "tab");
+    panel.id = "shared-summary-panel-" + index;
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", button.id);
+    button.setAttribute("aria-controls", panel.id);
+    button.addEventListener("click", () => select(index, true));
+    tabs.append(button);
+    return button;
+  });
+
+  let active;
+  function select(index, animate = false) {
+    if (active === index) return;
+    active = index;
+    panels.forEach((panel, position) => {
+      const selected = position === index;
+      panel.hidden = !selected;
+      buttons[position].tabIndex = selected ? 0 : -1;
+      buttons[position].setAttribute("aria-selected", String(selected));
+    });
+    if (animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      panels[index].animate([{ opacity: .62, transform: "translateY(3px)" }, { opacity: 1, transform: "translateY(0)" }],
+        { duration: 190, easing: "ease-out" });
     }
   }
-  return table;
+
+  tabs.addEventListener("keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const index = event.key === "Home" ? 0 : event.key === "End" ? 1 : 1 - active;
+    select(index, true);
+    buttons[index].focus();
+  });
+  select(0);
 }
 
 function renderNotes(content, meetingTitle) {
@@ -139,6 +201,7 @@ function renderNotes(content, meetingTitle) {
     copy.push(metadata);
   }
   sections.sort((a, b) => sectionOrder.indexOf(sectionTypes.get(a.heading)) - sectionOrder.indexOf(sectionTypes.get(b.heading)));
+  let fullSummary, briefSummary;
   for (const { heading, lines } of sections) {
     const text = lines.join("\n").trim();
     if (!text) continue;
@@ -174,8 +237,18 @@ function renderNotes(content, meetingTitle) {
       block.append(body);
     }
     copy.push(heading + "\n" + copyText);
+    if (type === "summary" || type === "brief") {
+      if (type === "summary") fullSummary = block;
+      else briefSummary = block;
+      const body = block.lastElementChild;
+      body.classList.add("summary-scroll");
+      label.id = "shared-summary-heading-" + type;
+      body.tabIndex = 0;
+      body.setAttribute("aria-labelledby", label.id);
+    }
     notes.append(block);
   }
+  if (fullSummary && briefSummary) groupSharedSummaries(fullSummary, briefSummary);
   if (!sections.length && metadata) {
     // Plain-text snapshots without headings remain readable and copyable.
     const body = document.createElement("p");
@@ -250,7 +323,13 @@ function showShare(share) {
       try {
         await navigator.clipboard.writeText(copyText);
         feedback.textContent = "Notes copied";
+        copy.dataset.copied = "";
+        copy.title = "Notes copied";
+        copy.setAttribute("aria-label", "Notes copied");
       } catch {
+        delete copy.dataset.copied;
+        copy.title = "Copy notes";
+        copy.setAttribute("aria-label", "Copy notes");
         feedback.textContent = "Could not copy. Select the notes to copy them manually.";
       }
     });

@@ -50,7 +50,7 @@ export function calendarDraft(item) {
   return "https://calendar.google.com/calendar/render?" + options;
 }
 
-function actionIcon(kind) {
+export function actionIcon(kind) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -61,7 +61,7 @@ function actionIcon(kind) {
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
-  const paths = kind === "tasks"
+  const paths = kind === "check" ? [["m4 12 5 5 11-11", "currentColor", 2.8]] : kind === "tasks"
     ? [["M20 11.8a8 8 0 1 1-5-7.4", "#4285f4", 3], ["m8.7 11.5 3.1 3.1 8-9", "#8ab4f8", 3]]
     : [["M8 6V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h2m3-9h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z", "currentColor", 1.6]];
   for (const [d, color, width] of paths) {
@@ -74,6 +74,12 @@ function actionIcon(kind) {
   return svg;
 }
 
+function setTasksIcon(control, icon, label) {
+  control.replaceChildren(actionIcon(icon));
+  control.setAttribute("aria-label", label);
+  control.title = label;
+}
+
 export function followUpControls(item, translate = (text) => text, addTask) {
   const box = document.createElement("div");
   box.className = "follow-up-controls";
@@ -84,7 +90,13 @@ export function followUpControls(item, translate = (text) => text, addTask) {
   function link(label, href) {
     const anchor = document.createElement("a");
     anchor.className = "button ghost small follow-up-link";
-    anchor.textContent = translate(label);
+    if (label === "Open Google Tasks") {
+      anchor.classList.add("follow-up-google-tasks");
+      setTasksIcon(anchor, "tasks", translate(label));
+    } else {
+      anchor.textContent = translate(label);
+    }
+    anchor.dataset.icon = label.includes("Calendar") ? "calendar" : label.includes("Join") ? "play" : "link";
     anchor.href = href;
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";
@@ -96,40 +108,34 @@ export function followUpControls(item, translate = (text) => text, addTask) {
     if (item.join) link("Join meeting", item.join);
     return box;
   }
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.className = "button ghost small follow-up-link follow-up-copy";
-  copy.append(actionIcon("copy"), translate("Copy task"));
   const feedback = document.createElement("small");
   feedback.setAttribute("role", "status");
-  copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(item.text + (item.day ? "\n" + translate("Deadline") + ": " + item.day : ""));
-      feedback.textContent = translate("Task copied. Paste it in Google Tasks.");
-    } catch {
-      feedback.textContent = translate("Clipboard unavailable. Select and copy the task text.");
-    }
-  });
   if (addTask) {
     const add = document.createElement("button");
     add.type = "button";
     add.className = "follow-up-link follow-up-google-tasks";
-    add.append(actionIcon("tasks"), translate("Add to Google Tasks"));
+    setTasksIcon(add, "tasks", translate("Add to Google Tasks"));
     add.addEventListener("click", async () => {
       add.disabled = true;
+      add.setAttribute("aria-busy", "true");
+      feedback.dataset.feedback = "busy";
       feedback.textContent = translate("Adding to Google Tasks…");
       try {
         await addTask(item);
         feedback.textContent = translate("Added to Google Tasks.");
-        add.hidden = true;
+        setTasksIcon(add, "check", translate("Added to Google Tasks."));
+        add.dataset.saved = "";
+        feedback.dataset.feedback = "success";
       } catch (error) {
         feedback.textContent = translate(error.message);
+        feedback.dataset.feedback = "error";
         add.disabled = false;
+      } finally {
+        add.removeAttribute("aria-busy");
       }
     });
-    box.append(add, copy);
+    box.append(add);
   } else {
-    box.append(copy);
     link("Open Google Tasks", "https://tasks.google.com/");
   }
   box.append(feedback);
